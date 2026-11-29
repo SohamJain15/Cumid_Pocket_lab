@@ -1,0 +1,338 @@
+import { DIARY, HOLE_FROM_TOP, loopXs } from '@/lib/diaryDims';
+import { getHandwriting, getInk, getStamp, HANDWRITINGS } from '@/data/stamps';
+import type { HandwritingId, StampDesign, StampImpression } from '@/types';
+
+/**
+ * Pure 2D canvas drawing for the diary's first page. Used by BOTH the 3D page
+ * texture (CanvasTexture) and the flat 2D previews, so they can never disagree.
+ */
+
+export interface PageState {
+  dedicationName: string;
+  handwriting: HandwritingId;
+  impression: StampImpression | null;
+  /** Show a faint "your name" hint when empty (2D preview only) */
+  placeholder?: boolean;
+  /** Skip the stamp (used while the stamp press animation is still playing) */
+  hideStamp?: boolean;
+}
+
+export const PAGE_PX = 1024;
+
+const PAPER = '#FBF8F1';
+const DOT = 'rgba(92, 78, 110, 0.5)';
+const INK = '#302A35';
+
+// ---------- utils ----------
+export function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fitFont(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => string, start: number, maxW: number) {
+  let px = start;
+  ctx.font = font(px);
+  while (ctx.measureText(text).width > maxW && px > 8) {
+    px -= 2;
+    ctx.font = font(px);
+  }
+  return px;
+}
+
+let fontsReady: Promise<void> | null = null;
+/** Resolves once the canvas fonts are usable (handwriting + stamp face). */
+export function ensureCanvasFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !('fonts' in document)) return Promise.resolve();
+  if (!fontsReady) {
+    const faces = [
+      ...HANDWRITINGS.map((h) => `48px "${h.family}"`),
+      '700 48px "Bricolage Grotesque"',
+      '800 48px "Bricolage Grotesque"',
+      '500 48px "Instrument Sans"',
+    ];
+    fontsReady = Promise.all(faces.map((f) => document.fonts.load(f).catch(() => []))).then(() => undefined);
+  }
+  return fontsReady;
+}
+
+// ---------- page ----------
+export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_PX) {
+  const k = px / PAGE_PX;
+  ctx.save();
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  const W = PAGE_PX;
+
+  // paper
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, W, W);
+
+  // fibre grain (deterministic)
+  const rnd = mulberry32(7);
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(120,100,80,0.035)' : 'rgba(255,255,255,0.08)';
+    ctx.fillRect(rnd() * W, rnd() * W, 1 + rnd() * 2.4, 1 + rnd() * 1.2);
+  }
+
+  // dot grid
+  const pitch = 38;
+  const top = HOLE_FROM_TOP * W * 2.1;
+  ctx.fillStyle = DOT;
+  for (let y = top; y < W - 26; y += pitch) {
+    for (let x = 34; x < W - 20; x += pitch) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // punched holes (aligned with the 3D wire loops)
+  const holeY = HOLE_FROM_TOP * W;
+  for (const lx of loopXs()) {
+    const hx = (lx / DIARY.size + 0.5) * W;
+    ctx.fillStyle = '#D9D1C6';
+    ctx.beginPath();
+    ctx.ellipse(hx, holeY + 1.5, 11, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4A4350';
+    ctx.beginPath();
+    ctx.ellipse(hx, holeY, 9, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // "belongs to" plate
+  const left = 92;
+  const lineY = 392;
+  ctx.fillStyle = INK;
+  ctx.globalAlpha = 0.85;
+  ctx.font = '600 34px "Instrument Sans", system-ui, sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText('THIS DIARY BELONGS TO', left, 250);
+  ctx.letterSpacing = '0px';
+  ctx.globalAlpha = 1;
+
+  // writing line, slightly hand-ruled
+  ctx.strokeStyle = 'rgba(48,42,53,0.55)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(left, lineY);
+  ctx.bezierCurveTo(W * 0.4, lineY + 2, W * 0.66, lineY - 2, W - left, lineY + 1);
+  ctx.stroke();
+
+  const hw = getHandwriting(s.handwriting);
+  const name = s.dedicationName.trim();
+  if (name || s.placeholder) {
+    const text = name || 'your name';
+    const family = `"${hw.family}", cursive`;
+    const size = fitFont(ctx, text, (p) => `${p}px ${family}`, Math.round(185 * hw.scale), W - left * 2 - 20);
+    ctx.fillStyle = name ? '#2B2A5E' : 'rgba(48,42,53,0.2)';
+    ctx.save();
+    ctx.translate(left + 10, lineY - 18);
+    ctx.rotate(-0.035);
+    ctx.font = `${size}px ${family}`;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // tiny date line
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = INK;
+  ctx.font = '500 24px "Instrument Sans", system-ui, sans-serif';
+  ctx.fillText('started on  ____ / ____ / ________', left, 470);
+  ctx.globalAlpha = 1;
+
+  if (s.impression && !s.hideStamp) {
+    drawImpression(ctx, s.impression, W);
+  }
+  ctx.restore();
+}
+
+export function drawImpression(ctx: CanvasRenderingContext2D, imp: StampImpression, W = PAGE_PX) {
+  const design = getStamp(imp.stampId);
+  const ink = getInk(imp.inkId).hex;
+  const size = W * 0.4;
+  const stampCanvas = renderStamp(design, ink, size, imp.seed);
+  ctx.save();
+  ctx.translate(imp.x * W, imp.y * W);
+  ctx.rotate(imp.rot);
+  ctx.globalAlpha = 0.86;
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(stampCanvas, -stampCanvas.width / 2, -stampCanvas.height / 2);
+  ctx.restore();
+}
+
+// ---------- stamps ----------
+const STAMP_FONT = (px: number, w = 800) => `${w} ${px}px "Bricolage Grotesque", "Arial Black", sans-serif`;
+
+/**
+ * Draws a stamp face into its own canvas. `seed` adds ink grain; pass null for
+ * a clean face (used on the rubber of the stamp tool).
+ */
+export function renderStamp(d: StampDesign, colour: string, size: number, seed: number | null): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  const h = d.shape === 'rect' ? size * 0.5 : d.shape === 'oval' ? size * 0.62 : size;
+  c.width = Math.ceil(size + 16);
+  c.height = Math.ceil(h + 16);
+  const ctx = c.getContext('2d')!;
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
+  const label = d.label.toUpperCase();
+  const sub = d.sub.toUpperCase();
+
+  if (d.shape === 'rect') {
+    const w = size, hh = h;
+    ctx.lineWidth = size * 0.022;
+    roundRect(ctx, -w / 2 + 4, -hh / 2 + 4, w - 8, hh - 8, 10);
+    ctx.stroke();
+    ctx.lineWidth = size * 0.008;
+    roundRect(ctx, -w / 2 + 16, -hh / 2 + 16, w - 32, hh - 32, 6);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    fitFont(ctx, label, (p) => STAMP_FONT(p), size * 0.16, w - 70);
+    ctx.fillText(label, 0, -hh * 0.07);
+    ctx.font = STAMP_FONT(size * 0.055, 700);
+    ctx.letterSpacing = `${size * 0.02}px`;
+    ctx.fillText(`— ${sub} —`, 0, hh * 0.24);
+    ctx.letterSpacing = '0px';
+  } else if (d.shape === 'oval') {
+    const rx = size / 2 - 6, ry = h / 2 - 6;
+    ctx.lineWidth = size * 0.02;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = size * 0.007;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx - 14, ry - 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    fitFont(ctx, label, (p) => STAMP_FONT(p), size * 0.15, rx * 1.6);
+    ctx.fillText(label, 0, -ry * 0.08);
+    ctx.font = `${size * 0.08}px "Caveat", cursive`;
+    ctx.fillText(d.sub, rx * 0.3, ry * 0.45);
+  } else {
+    // circle + badge share curved text
+    const r = size / 2 - 8;
+    if (d.shape === 'badge') {
+      ctx.lineWidth = size * 0.014;
+      ctx.beginPath();
+      const teeth = 28;
+      for (let i = 0; i <= teeth * 2; i++) {
+        const a = (i / (teeth * 2)) * Math.PI * 2;
+        const rr = i % 2 ? r : r - size * 0.03;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = size * 0.02;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.lineWidth = size * 0.008;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const words = label.split(' ');
+    const ring = d.shape === 'badge' ? words.slice(0, 1).join(' ') : `${sub} • ${sub} •`;
+    curvedText(ctx, ring, r * 0.82, size * 0.085, d.shape === 'badge' ? -Math.PI / 2 : -Math.PI / 2, d.shape !== 'badge');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const inner = d.shape === 'badge' ? words.slice(1) : words;
+    const lineH = size * 0.12;
+    inner.forEach((w, i) => {
+      fitFont(ctx, w, (p) => STAMP_FONT(p), size * 0.11, r * 1.15);
+      ctx.fillText(w, 0, (i - (inner.length - 1) / 2) * lineH);
+    });
+    if (d.shape === 'badge') {
+      ctx.font = STAMP_FONT(size * 0.045, 700);
+      ctx.letterSpacing = `${size * 0.012}px`;
+      ctx.fillText(`★ ${sub} ★`, 0, r * 0.8);
+      ctx.letterSpacing = '0px';
+    }
+  }
+
+  if (seed !== null) inkGrain(ctx, c, seed);
+  return c;
+}
+
+function curvedText(ctx: CanvasRenderingContext2D, text: string, radius: number, px: number, centre: number, fullCircle: boolean) {
+  ctx.save();
+  ctx.font = STAMP_FONT(px, 800);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const chars = [...text];
+  const widths = chars.map((ch) => ctx.measureText(ch).width + px * 0.18);
+  const total = widths.reduce((a, b) => a + b, 0);
+  let angle = fullCircle ? -Math.PI / 2 - Math.PI : centre - total / radius / 2;
+  const step = fullCircle ? (Math.PI * 2) / total : 1 / radius;
+  chars.forEach((ch, i) => {
+    const w = widths[i]!;
+    angle += (w / 2) * step;
+    ctx.save();
+    ctx.rotate(angle + Math.PI / 2);
+    ctx.fillText(ch, 0, -radius);
+    ctx.restore();
+    angle += (w / 2) * step;
+  });
+  ctx.restore();
+}
+
+function inkGrain(ctx: CanvasRenderingContext2D, c: HTMLCanvasElement, seed: number) {
+  const rnd = mulberry32(seed);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'destination-out';
+  // speckles
+  for (let i = 0; i < 900; i++) {
+    ctx.globalAlpha = 0.25 + rnd() * 0.75;
+    const r = rnd() * 2.2;
+    ctx.beginPath();
+    ctx.arc(rnd() * c.width, rnd() * c.height, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // uneven pressure: one side lighter
+  const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+  const a = rnd() * 0.35;
+  g.addColorStop(0, `rgba(0,0,0,${a})`);
+  g.addColorStop(0.5, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(0,0,0,${0.3 - a * 0.5})`);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Paper-edge texture for the sides of the page block. */
+export function drawPaperEdge(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#F4EFE6';
+  ctx.fillRect(0, 0, c.width, c.height);
+  const rnd = mulberry32(3);
+  for (let y = 0; y < c.height; y += 1.6) {
+    ctx.fillStyle = `rgba(110, 95, 80, ${0.05 + rnd() * 0.12})`;
+    ctx.fillRect(0, y, c.width, 0.7);
+  }
+  return c;
+}

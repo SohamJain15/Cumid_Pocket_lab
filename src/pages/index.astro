@@ -1,0 +1,19 @@
+---
+import Base from '@/layouts/Base.astro';
+import Header from '@/components/layout/Header.astro';
+import Footer from '@/components/layout/Footer.astro';
+import Studio from '@/components/layout/Studio';
+import PocketTest from '@/components/comparison/PocketTest';
+import OrderDesk from '@/components/checkout/OrderDesk';
+---
+
+<Base>
+  <Header />
+  <main id="main">
+    <!-- Islands share one zustand store (src/store/useLab.ts) -->
+    <Studio client:load />
+    <PocketTest client:visible />
+    <OrderDesk client:visible />
+  </main>
+  <Footer />
+</Base>

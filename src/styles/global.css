@@ -1,0 +1,130 @@
+@import 'tailwindcss';
+
+/* ---------- Design tokens ---------- */
+@theme {
+  --color-paper: #faf6f1;
+  --color-paper-deep: #f1e9de;
+  --color-lavender: #dcccf5;
+  --color-pink: #f5c8d8;
+  --color-butter: #f6e6a9;
+  --color-ink: #302a35;
+  --color-green: #c9ddbd;
+  --color-rubber: #c8372d;
+
+  --font-display: 'Bricolage Grotesque', 'Arial Black', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-hand: 'Caveat', 'Segoe Print', cursive;
+
+  --ease-paper: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--color-butter);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-variation-settings: 'opsz' 96;
+  }
+}
+
+/* ---------- Paper grain overlay (one fixed layer, very cheap) ---------- */
+.grain::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .25 0 0 0 .32 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Faint dotted-journal grid used on a few surfaces */
+.dot-grid {
+  background-image: radial-gradient(rgba(48, 42, 53, 0.16) 1.1px, transparent 1.3px);
+  background-size: 22px 22px;
+}
+
+/* Washi tape: torn ends via mask */
+.tape {
+  mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 calc(100% - 4px), transparent 100%),
+    repeating-linear-gradient(0deg, #000 0 3px, rgba(0, 0, 0, 0.82) 3px 5px);
+  mask-composite: intersect;
+  opacity: 0.9;
+}
+
+/* Hand-drawn ink circle draws itself in */
+.ink-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ink-draw 0.55s var(--ease-paper) forwards;
+}
+@keyframes ink-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Sticker wiggle on hover */
+@keyframes wiggle {
+  0%,
+  100% {
+    transform: rotate(var(--r, -6deg));
+  }
+  30% {
+    transform: rotate(calc(var(--r, -6deg) + 7deg));
+  }
+  60% {
+    transform: rotate(calc(var(--r, -6deg) - 4deg));
+  }
+}
+@media (hover: hover) {
+  .sticker:hover {
+    animation: wiggle 0.5s ease-in-out;
+  }
+}
+
+/* Perforated receipt edge */
+.perforated {
+  --hole: 7px;
+  mask: radial-gradient(circle var(--hole) at 50% 0, transparent 98%, #000) 0 0 / calc(var(--hole) * 3) 100% repeat-x;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

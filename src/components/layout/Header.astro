@@ -1,0 +1,35 @@
+---
+const links = [
+  { href: '#covers', n: '01', label: 'Covers' },
+  { href: '#dedication', n: '02', label: 'Dedication' },
+  { href: '#stamps', n: '03', label: 'Stamps' },
+  { href: '#pocket', n: '04', label: 'Pocket test' },
+  { href: '#order', n: '05', label: 'Order' },
+];
+---
+
+<header class="relative z-30 border-b border-ink/15 bg-paper">
+  <nav aria-label="Primary" class="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-6 px-4 sm:px-8">
+    <a href="#top" class="group flex items-baseline gap-2" aria-label="CUMID Pocket Lab, back to top">
+      <span class="font-display text-[1.35rem] font-extrabold tracking-[-0.04em]">CUMID</span>
+      <span class="font-hand text-[1.3rem] leading-none text-ink/70 transition-transform group-hover:-rotate-3">pocket lab</span>
+    </a>
+    <ol class="hidden items-center gap-6 lg:flex">
+      {
+        links.map((l) => (
+          <li>
+            <a href={l.href} class="group flex items-baseline gap-1.5 text-[13px] font-medium text-ink/75 hover:text-ink">
+              <span class="font-display text-[11px] text-ink/45 group-hover:text-ink">{l.n}</span>
+              <span class="underline decoration-transparent decoration-2 underline-offset-4 group-hover:decoration-ink/40">{l.label}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ol>
+    <a
+      href="#order"
+      class="rounded-[9px] bg-ink px-3.5 py-2 text-[13px] font-semibold text-paper shadow-[0_2px_0_0_#120f15] transition-transform active:translate-y-[2px] active:shadow-none"
+      >Preorder</a
+    >
+  </nav>
+</header>
