@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { COVERS, DEFAULT_COVER_ID } from '@/data/covers';
 import { INKS, STAMPS } from '@/data/stamps';
 import { clampQty } from '@/lib/pricing';
+import { clampStamp } from '@/lib/pageArt';
 import type { HandwritingId, StampImpression } from '@/types';
 
 /**
@@ -32,7 +33,7 @@ export interface LabState {
   setHandwriting: (h: HandwritingId) => void;
   setActiveStamp: (id: string) => void;
   setActiveInk: (id: string) => void;
-  pressStamp: (x: number, y: number) => void;
+  pressStamp: (x: number, y: number, rot?: number) => void;
   clearStamp: () => void;
   setQty: (q: number) => void;
   setCustomerName: (n: string) => void;
@@ -65,24 +66,23 @@ export const useLab = create<LabState>((set, get) => ({
   toggleOpen: () => set((s) => ({ isOpen: !s.isOpen })),
   setDedicationName: (n) => set({ dedicationName: n.replace(/[\r\n]/g, '').slice(0, MAX_NAME) }),
   setHandwriting: (handwriting) => set({ handwriting }),
-  setActiveStamp: (activeStampId) => set({ activeStampId }),
   setActiveInk: (activeInkId) =>
     set((s) => ({
       activeInkId,
       // re-ink an existing impression so the preview stays in sync
       impression: s.impression ? { ...s.impression, inkId: activeInkId } : null,
     })),
-  pressStamp: (x, y) =>
+  pressStamp: (x, y, rot = (Math.random() - 0.5) * 0.35) =>
     set((s) => ({
       impression: {
         stampId: s.activeStampId,
         inkId: s.activeInkId,
-        x,
-        y,
-        rot: (Math.random() - 0.5) * 0.35,
+        ...clampStamp(s.activeStampId, x, y, rot),
+        rot,
         seed: Math.floor(Math.random() * 1e6),
       },
     })),
+  setActiveStamp: (activeStampId) => set({ activeStampId }),
   clearStamp: () => set({ impression: null }),
   setQty: (q) => set({ qty: clampQty(q) }),
   setCustomerName: (customerName) => set({ customerName: customerName.slice(0, 40) }),

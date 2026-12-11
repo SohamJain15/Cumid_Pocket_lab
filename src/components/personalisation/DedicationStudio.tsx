@@ -29,6 +29,7 @@ export function DedicationStudio() {
   }, [setOpen]);
 
   const preview = name.trim() || 'your name';
+  const hw = HANDWRITINGS.find((h) => h.id === handwriting) ?? HANDWRITINGS[0]!;
 
   return (
     <section ref={ref} id="dedication" aria-labelledby="dedication-title" className="relative scroll-mt-4 bg-lavender/45 px-5 py-20 sm:px-10">
@@ -53,8 +54,15 @@ export function DedicationStudio() {
           autoComplete="given-name"
           placeholder="your name"
           aria-describedby={`${inputId}-hint`}
-          className="relative mt-2 w-full border-0 border-b-2 border-ink/50 bg-transparent pb-1 pt-1 text-[2.6rem] leading-tight text-[#2B2A5E] outline-none placeholder:text-ink/25 focus:border-ink"
-          style={{ fontFamily: `"${HANDWRITINGS.find((h) => h.id === handwriting)?.family}", cursive` }}
+          className="relative mt-2 w-full border-0 border-b-2 border-ink/50 bg-transparent pb-1 pt-1 text-[#2B2A5E] outline-none placeholder:text-ink/25 focus:border-ink"
+          style={{
+            fontFamily: `"${hw.family}", cursive`,
+            // Each hand has a very different width and height at the same size (Fancy loops is
+            // much wider and taller), so scale per hand and by viewport. A roomy line height
+            // stops the input from clipping tall loops and descenders.
+            fontSize: `calc(${hw.scale} * clamp(1.7rem, 7vw, 2.6rem))`,
+            lineHeight: 1.7,
+          }}
         />
         <p id={`${inputId}-hint`} className="relative mt-2 flex justify-between text-xs text-ink/55">
           <span>Letters, emoji, nicknames — all fine.</span>
@@ -78,7 +86,7 @@ export function DedicationStudio() {
                 style={{ rotate: `${[-1.2, 0.8, -0.5, 1.1][i]}deg` }}
               >
                 <input type="radio" name="handwriting" value={h.id} checked={active} onChange={() => setHandwriting(h.id)} className="sr-only" />
-                <span className="block truncate text-[1.7rem] leading-snug" style={{ fontFamily: `"${h.family}", cursive`, fontSize: `${1.7 * h.scale + 0.25}rem` }}>
+                <span className="block truncate pb-0.5 leading-[1.6]" style={{ fontFamily: `"${h.family}", cursive`, fontSize: `${1.7 * h.scale + 0.25}rem` }}>
                   {preview}
                 </span>
                 <span className="mt-1 block text-[11px] font-medium uppercase tracking-[0.14em] text-ink/55">{h.label}</span>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { motion, useAnimate, useReducedMotion } from 'framer-motion';
 import { INKS, STAMPS, getInk, getStamp } from '@/data/stamps';
 import { useLab } from '@/store/useLab';
-import { ensureCanvasFonts, renderStamp } from '@/lib/pageArt';
+import { clampStamp, ensureCanvasFonts, renderStamp } from '@/lib/pageArt';
 import { PagePreview } from '@/components/diary/PagePreview';
 import { ChapterMark, Note } from '@/components/ui/Paper';
 import { TactileButton } from '@/components/ui/Tactile';
@@ -42,11 +42,12 @@ export function StampStudio() {
 
   async function stampAt(x: number, y: number) {
     if (busy.current) return;
-    const px = clamp(x, 0.24, 0.76);
-    const py = clamp(y, 0.36, 0.84);
+    // land the tool exactly where the ink will go (whole stamp on the page, below the header)
+    const rot = (Math.random() - 0.5) * 0.35;
+    const { x: px, y: py } = clampStamp(activeStampId, clamp(x, 0, 1), clamp(y, 0, 1), rot);
     setOpen(true);
     if (reduce) {
-      pressStamp(px, py);
+      pressStamp(px, py, rot);
       return;
     }
     busy.current = true;
@@ -58,7 +59,7 @@ export function StampStudio() {
     // 2. move down
     await animate(el, { y: 0 }, { duration: 0.2, ease: [0.6, 0, 0.9, 0.5] });
     // 3. compress + ink transfers
-    pressStamp(px, py);
+    pressStamp(px, py, rot);
     await animate(el, { scaleY: 0.86, scaleX: 1.03 }, { duration: 0.08, ease: 'easeOut' });
     await animate(el, { scaleY: 1, scaleX: 1 }, { duration: 0.12 });
     // 4. lift away

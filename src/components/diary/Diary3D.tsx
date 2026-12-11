@@ -5,7 +5,7 @@ import { DIARY, Z, holeFromTop, loopXs } from '@/lib/diaryDims';
 import { drawPage, drawPaperEdge, ensureCanvasFonts, PAGE_PX, type PageState } from '@/lib/pageArt';
 import { getCover } from '@/data/covers';
 import { SpiralBinding } from './SpiralBinding';
-import { loadCoverTexture, setMaxAnisotropy } from './textures';
+import { loadCoverTexture, setActiveCoverTexture, setMaxAnisotropy } from './textures';
 
 export interface DragState {
   yaw: number;
@@ -117,6 +117,7 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
     loadCoverTexture(coverId).then((tex) => {
       if (!alive) return;
       if (swap.current.first || reducedMotion) {
+        setActiveCoverTexture(tex);
         coverArt.map = tex;
         coverArt.color.set('#ffffff');
         coverArt.needsUpdate = true;
@@ -151,6 +152,12 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
       m.vel += (k * (target - m.angle) - c * m.vel) * dt;
       m.angle += m.vel * dt;
     }
+    // The spring overshoots a little. Past 0 the cover would swing through the
+    // page block, so it lands on the paper instead with a small soft bounce.
+    if (m.angle < 0) {
+      m.angle = 0;
+      if (m.vel < 0) m.vel = -m.vel * 0.18;
+    }
 
     // swap flourish: the cover lifts on its hinge, art changes at the peak
     const s = swap.current;
@@ -159,14 +166,18 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
       s.t = Math.min(1, s.t + dt / 0.62);
       flourish = Math.sin(Math.PI * s.t) * 0.5;
       if (s.t >= 0.5 && s.pending) {
+        setActiveCoverTexture(s.pending);
         coverArt.map = s.pending;
         coverArt.color.set('#ffffff');
         coverArt.needsUpdate = true;
         s.pending = null;
       }
     }
-    const dir = m.angle > OPEN_ANGLE / 2 ? -1 : 1;
-    if (hinge.current) hinge.current.rotation.x = -(m.angle + flourish * dir);
+    // Lift away from whatever the cover rests on: forward when closed, back when open.
+    // A smooth blend (not a hard switch at half-open) so a swap during the
+    // open/close swing can't snap the cover by a full radian.
+    const dir = 1 - 2 * THREE.MathUtils.smoothstep(m.angle, 0, OPEN_ANGLE);
+    if (hinge.current) hinge.current.rotation.x = -Math.max(0, m.angle + flourish * dir);
 
     // drag rotation (damped)
     const ease = 1 - Math.exp(-dt * (d.dragging ? 18 : 6));

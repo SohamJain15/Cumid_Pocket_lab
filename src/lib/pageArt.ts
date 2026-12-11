@@ -19,6 +19,14 @@ export interface PageState {
 
 export const PAGE_PX = 1024;
 
+/** Page layout, in PAGE_PX units */
+const LABEL_Y = 226;
+const DATE_Y = 470;
+const NAME_TILT = 0.035;
+/** Stamps never cover the header (label, name, date line) or leave the page */
+const STAMP_TOP = (DATE_Y + 18) / PAGE_PX;
+const STAMP_MARGIN = 14 / PAGE_PX;
+
 const PAPER = '#FBF8F1';
 const DOT = 'rgba(92, 78, 110, 0.5)';
 const INK = '#302A35';
@@ -43,6 +51,31 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, font: (px: number)
     ctx.font = font(px);
   }
   return px;
+}
+
+/**
+ * Largest font size (stepping down from `start`) whose actual ink fits the box.
+ * `tilt` is the rotation the text will be drawn at: the far end rises by w·sin(tilt).
+ */
+function fitInk(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: (px: number) => string,
+  start: number,
+  box: { maxW: number; maxAscent: number; maxDescent: number },
+  tilt = 0,
+) {
+  let px = start;
+  for (;;) {
+    ctx.font = font(px);
+    const m = ctx.measureText(text);
+    const left = Math.max(0, m.actualBoundingBoxLeft);
+    const w = left + m.actualBoundingBoxRight;
+    const rise = w * Math.sin(tilt);
+    const fits = w <= box.maxW && m.actualBoundingBoxAscent + rise <= box.maxAscent && m.actualBoundingBoxDescent <= box.maxDescent;
+    if (fits || px <= 12) return { px, left };
+    px -= 2;
+  }
 }
 
 let fontsReady: Promise<void> | null = null;
@@ -112,7 +145,7 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   ctx.globalAlpha = 0.85;
   ctx.font = '600 34px "Instrument Sans", system-ui, sans-serif';
   ctx.letterSpacing = '6px';
-  ctx.fillText('THIS DIARY BELONGS TO', left, 250);
+  ctx.fillText('THIS DIARY BELONGS TO', left, LABEL_Y);
   ctx.letterSpacing = '0px';
   ctx.globalAlpha = 1;
 
@@ -129,12 +162,21 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   if (name || s.placeholder) {
     const text = name || 'your name';
     const family = `"${hw.family}", cursive`;
-    const size = fitFont(ctx, text, (p) => `${p}px ${family}`, Math.round(185 * hw.scale), W - left * 2 - 20);
+    const baseline = lineY - 18;
+    // The name must stay between the label above and the date line below, and
+    // inside the side margins. Script faces have loops and swashes that reach
+    // well past their advance width, so fit against the real ink bounds.
+    const box = {
+      maxW: W - left * 2 - 20,
+      maxAscent: baseline - (LABEL_Y + 22),
+      maxDescent: DATE_Y - 30 - baseline,
+    };
+    const fit = fitInk(ctx, text, (p) => `${p}px ${family}`, Math.round(185 * hw.scale), box, NAME_TILT);
     ctx.fillStyle = name ? '#2B2A5E' : 'rgba(48,42,53,0.2)';
     ctx.save();
-    ctx.translate(left + 10, lineY - 18);
-    ctx.rotate(-0.035);
-    ctx.font = `${size}px ${family}`;
+    ctx.translate(left + 10 + fit.left, baseline);
+    ctx.rotate(-NAME_TILT);
+    ctx.font = `${fit.px}px ${family}`;
     ctx.fillText(text, 0, 0);
     ctx.restore();
   }
@@ -143,7 +185,7 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   ctx.globalAlpha = 0.5;
   ctx.fillStyle = INK;
   ctx.font = '500 24px "Instrument Sans", system-ui, sans-serif';
-  ctx.fillText('started on  ____ / ____ / ________', left, 470);
+  ctx.fillText('started on  ____ / ____ / ________', left, DATE_Y);
   ctx.globalAlpha = 1;
 
   if (s.impression && !s.hideStamp) {
@@ -152,13 +194,36 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   ctx.restore();
 }
 
+const STAMP_SIZE = 0.4;
+
+/** Stamp face height as a fraction of its width */
+const stampAspect = (d: StampDesign) => (d.shape === 'rect' ? 0.5 : d.shape === 'oval' ? 0.62 : 1);
+
+/**
+ * Moves a stamp centre (0..1 page units) so the whole rotated stamp lands on the
+ * dotted part of the page, inside the paper edge. Used when pressing (so the
+ * press animation lands where the ink goes) and again when drawing.
+ */
+export function clampStamp(stampId: string, x: number, y: number, rot: number) {
+  const d = getStamp(stampId);
+  const hw = STAMP_SIZE / 2;
+  const hh = (STAMP_SIZE * stampAspect(d)) / 2;
+  const c = Math.abs(Math.cos(rot));
+  const sn = Math.abs(Math.sin(rot));
+  const ex = hw * c + hh * sn + STAMP_MARGIN;
+  const ey = hw * sn + hh * c + STAMP_MARGIN;
+  const clampTo = (v: number, a: number, b: number) => (a > b ? (a + b) / 2 : Math.min(b, Math.max(a, v)));
+  return { x: clampTo(x, ex, 1 - ex), y: clampTo(y, STAMP_TOP + ey - STAMP_MARGIN, 1 - ey) };
+}
+
 export function drawImpression(ctx: CanvasRenderingContext2D, imp: StampImpression, W = PAGE_PX) {
   const design = getStamp(imp.stampId);
   const ink = getInk(imp.inkId).hex;
-  const size = W * 0.4;
+  const size = W * STAMP_SIZE;
   const stampCanvas = renderStamp(design, ink, size, imp.seed);
+  const at = clampStamp(imp.stampId, imp.x, imp.y, imp.rot);
   ctx.save();
-  ctx.translate(imp.x * W, imp.y * W);
+  ctx.translate(at.x * W, at.y * W);
   ctx.rotate(imp.rot);
   ctx.globalAlpha = 0.86;
   ctx.globalCompositeOperation = 'multiply';
@@ -175,7 +240,7 @@ const STAMP_FONT = (px: number, w = 800) => `${w} ${px}px "Bricolage Grotesque",
  */
 export function renderStamp(d: StampDesign, colour: string, size: number, seed: number | null): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  const h = d.shape === 'rect' ? size * 0.5 : d.shape === 'oval' ? size * 0.62 : size;
+  const h = size * stampAspect(d);
   c.width = Math.ceil(size + 16);
   c.height = Math.ceil(h + 16);
   const ctx = c.getContext('2d')!;
@@ -244,19 +309,27 @@ export function renderStamp(d: StampDesign, colour: string, size: number, seed: 
 
     const words = label.split(' ');
     const ring = d.shape === 'badge' ? words.slice(0, 1).join(' ') : `${sub} • ${sub} •`;
-    curvedText(ctx, ring, r * 0.82, size * 0.085, d.shape === 'badge' ? -Math.PI / 2 : -Math.PI / 2, d.shape !== 'badge');
+    // ring text sits in the band between the inner circle (0.66r) and the outline
+    curvedText(ctx, ring, r * 0.8, size * (d.shape === 'badge' ? 0.075 : 0.085), -Math.PI / 2, d.shape !== 'badge');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const inner = d.shape === 'badge' ? words.slice(1) : words;
     const lineH = size * 0.12;
+    // badge: main word sits a little high to make room for the small line below it
+    const shift = d.shape === 'badge' ? -r * 0.08 : 0;
+    const innerR = r * 0.66 - size * 0.02;
+    // chord width of the inner circle at height y, so every line stays inside it
+    const chord = (y: number, half: number) => 2 * Math.sqrt(Math.max(0, innerR * innerR - (Math.abs(y) + half) ** 2));
     inner.forEach((w, i) => {
-      fitFont(ctx, w, (p) => STAMP_FONT(p), size * 0.11, r * 1.15);
-      ctx.fillText(w, 0, (i - (inner.length - 1) / 2) * lineH);
+      const y = (i - (inner.length - 1) / 2) * lineH + shift;
+      fitFont(ctx, w, (p) => STAMP_FONT(p), size * 0.11, Math.min(r * 1.15, chord(y, size * 0.045)));
+      ctx.fillText(w, 0, y);
     });
     if (d.shape === 'badge') {
-      ctx.font = STAMP_FONT(size * 0.045, 700);
-      ctx.letterSpacing = `${size * 0.012}px`;
-      ctx.fillText(`★ ${sub} ★`, 0, r * 0.8);
+      const y = r * 0.3;
+      ctx.letterSpacing = `${size * 0.008}px`;
+      fitFont(ctx, `★ ${sub} ★`, (p) => STAMP_FONT(p, 700), size * 0.045, chord(y, size * 0.02));
+      ctx.fillText(`★ ${sub} ★`, 0, y);
       ctx.letterSpacing = '0px';
     }
   }

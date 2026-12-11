@@ -10,6 +10,18 @@ const MAX = 5;
 const cache = new Map<string, Promise<THREE.Texture>>();
 const loader = new THREE.TextureLoader();
 let maxAniso = 8;
+/** The texture currently on the cover. It must never be disposed while shown. */
+let active: THREE.Texture | null = null;
+/** Evicted from the cache while on screen: dispose once it's replaced. */
+let evictedActive: THREE.Texture | null = null;
+
+export function setActiveCoverTexture(tex: THREE.Texture) {
+  if (evictedActive && evictedActive !== tex) {
+    evictedActive.dispose();
+    evictedActive = null;
+  }
+  active = tex;
+}
 
 export const setMaxAnisotropy = (n: number) => {
   maxAniso = Math.min(8, n);
@@ -35,7 +47,10 @@ export function loadCoverTexture(id: string): Promise<THREE.Texture> {
   cache.set(id, p);
   while (cache.size > MAX) {
     const oldest = cache.keys().next().value as string;
-    cache.get(oldest)?.then((t) => t.dispose());
+    cache.get(oldest)?.then((t) => {
+      if (t === active) evictedActive = t;
+      else t.dispose();
+    });
     cache.delete(oldest);
   }
   return p;

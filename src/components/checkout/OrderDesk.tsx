@@ -63,7 +63,7 @@ export default function OrderDesk() {
             and payment from there.
           </p>
 
-          <div className="mt-12 grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] lg:gap-20">
+          <div className="mt-12 grid grid-cols-1 items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] lg:gap-20">
             {/* ---- form ---- */}
             <form onSubmit={onReview} noValidate className="space-y-8">
               <Field label="Your name" id={`${id}-name`} error={touched ? errors.name : ''}>
@@ -163,7 +163,7 @@ export default function OrderDesk() {
               {step !== 'details' && (
                 <details className="max-w-lg text-sm text-ink/70">
                   <summary className="cursor-pointer font-medium text-ink">See the message we’ll send</summary>
-                  <pre className="mt-3 whitespace-pre-wrap rounded-[6px] bg-paper p-4 font-sans text-[13px] leading-relaxed">{message}</pre>
+                  <pre className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[6px] bg-paper p-4 font-sans text-[13px] leading-relaxed">{message}</pre>
                 </details>
               )}
 
@@ -263,8 +263,9 @@ function Field({ label, id, error, children }: { label: string; id: string; erro
 function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
-      <dt className="text-ink/60">{k}</dt>
-      <dd className="text-right font-medium tabular-nums">{children}</dd>
+      <dt className="shrink-0 text-ink/60">{k}</dt>
+      {/* min-w-0 + anywhere-wrap: a long name wraps inside the slip instead of pushing the prices off-screen */}
+      <dd className="min-w-0 text-right font-medium tabular-nums [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
