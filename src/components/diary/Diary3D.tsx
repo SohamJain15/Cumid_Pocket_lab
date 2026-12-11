@@ -13,14 +13,37 @@ export interface DragState {
   dragging: boolean;
 }
 
+export interface HoverState {
+  /** -1..1 across the canvas */
+  x: number;
+  y: number;
+  active: boolean;
+}
+
 interface Props {
   coverId: string;
   coverNonce: number;
   isOpen: boolean;
   page: PageState;
   drag: RefObject<DragState>;
+  hover: RefObject<HoverState>;
+  /** Changes each time a stamp lands on the page */
+  bump: number;
   reducedMotion: boolean;
+  /** Called once, when the diary starts dropping into view */
+  onShown?: () => void;
 }
+
+/** 0..1 → 0..1 with a few decaying bounces, like something dropped on a desk */
+function easeOutBounce(x: number) {
+  const n = 7.5625;
+  const d = 2.75;
+  if (x < 1 / d) return n * x * x;
+  if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+  if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375;
+  return n * (x -= 2.625 / d) * x + 0.984375;
+}
+const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
 
 /** Fully open = past vertical, cover resting back over the spiral */
 const OPEN_ANGLE = Math.PI * 1.2;
@@ -38,11 +61,12 @@ const TOP = W / 2;
  *   └─ hinge  ← group placed ON the hinge axis (y = top edge, z = 0)
  *        └─ cover mesh, offset down by W/2 so it rotates about the TOP edge
  */
-export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion }: Props) {
+export function Diary3D({ coverId, coverNonce, isOpen, page, drag, hover, bump, reducedMotion, onShown }: Props) {
   const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
   const rig = useRef<THREE.Group>(null);
   const hinge = useRef<THREE.Group>(null);
+  const glint = useRef<THREE.PointLight>(null);
 
   // ---------- materials ----------
   const cover = getCover(coverId);
@@ -107,15 +131,23 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
     return () => {
       alive = false;
     };
-  }, [page.dedicationName, page.handwriting, page.impression, page.hideStamp, pageCanvas, pageTex, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page.dedicationName, page.handwriting, page.impression, page.hideStamp, page.doodle, pageCanvas, pageTex, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- cover switching ----------
   const swap = useRef({ t: 1, pending: null as THREE.Texture | null, first: true });
+  /** Intro: the diary drops onto the desk once its cover art has loaded. null = still waiting. */
+  const intro = useRef<{ start: number | null }>({ start: null });
+  const startIntro = () => {
+    if (intro.current.start !== null) return;
+    intro.current.start = reducedMotion ? -1e9 : performance.now();
+    onShown?.();
+  };
   useEffect(() => {
     let alive = true;
     coverArt.color.set(coverArt.map ? '#ffffff' : cover.tone);
     loadCoverTexture(coverId).then((tex) => {
       if (!alive) return;
+      startIntro();
       if (swap.current.first || reducedMotion) {
         setActiveCoverTexture(tex);
         coverArt.map = tex;
@@ -127,14 +159,21 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
         swap.current.t = 0; // play the lift-and-swap flourish
       }
       invalidate();
-    });
+    }, startIntro); // art failed to load: drop in anyway, in the cover's tone colour
     return () => {
       alive = false;
     };
   }, [coverId, coverNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a stamp landing on the page gives the diary a little jolt
+  const firstBump = useRef(bump);
+  useEffect(() => {
+    if (bump === firstBump.current || reducedMotion) return;
+    motion.current.bumpV -= 2.4;
+  }, [bump]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---------- animation ----------
-  const motion = useRef({ angle: 0, vel: 0, yaw: 0, pitch: 0, lift: 0, idleT: 0 });
+  const motion = useRef({ angle: 0, vel: 0, yaw: 0, pitch: 0, lift: 0, idleT: 0, hx: 0, hy: 0, glow: 0, bump: 0, bumpV: 0 });
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 30);
@@ -163,8 +202,8 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
     const s = swap.current;
     let flourish = 0;
     if (s.t < 1) {
-      s.t = Math.min(1, s.t + dt / 0.62);
-      flourish = Math.sin(Math.PI * s.t) * 0.5;
+      s.t = Math.min(1, s.t + dt / 0.7);
+      flourish = Math.sin(Math.PI * s.t) * 0.62;
       if (s.t >= 0.5 && s.pending) {
         setActiveCoverTexture(s.pending);
         coverArt.map = s.pending;
@@ -184,6 +223,31 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
     m.yaw += (d.yaw - m.yaw) * ease;
     m.pitch += (d.pitch - m.pitch) * ease;
 
+    // lean toward the mouse, and slide a soft highlight across the glossy cover
+    const h = hover.current;
+    const hk = 1 - Math.exp(-dt * 4);
+    const hoverOn = h.active && !d.dragging && !reducedMotion;
+    m.hx += ((hoverOn ? h.x : 0) - m.hx) * hk;
+    m.hy += ((hoverOn ? h.y : 0) - m.hy) * hk;
+    m.glow += ((hoverOn ? 1 : 0) - m.glow) * hk;
+    if (glint.current) {
+      glint.current.position.set(m.hx * 1.1, 0.35 - m.hy * 0.9, 1.25);
+      glint.current.intensity = m.glow * 3.2;
+    }
+
+    // stamp jolt: a stiff, quickly damped spring
+    m.bumpV += (-140 * m.bump - 11 * m.bumpV) * dt;
+    m.bump += m.bumpV * dt;
+
+    // intro drop: falls in with a spin and bounces on the desk
+    const st = intro.current.start;
+    const ip = st === null ? 0 : Math.min(1, (performance.now() - st) / 1150);
+    const drop = (1 - easeOutBounce(ip)) * 1.7;
+    const introSpin = (1 - easeOutCubic(ip)) * -2.4;
+
+    // swap twirl: the diary turns a little toward you while the art changes
+    const twirl = s.t < 1 ? Math.sin(Math.PI * s.t) * 0.32 : 0;
+
     // idle drift — only when nobody is touching it
     if (!reducedMotion && !d.dragging) m.idleT += dt;
     const t = m.idleT;
@@ -191,11 +255,14 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
     if (rig.current) {
       const openK = Math.min(1, m.angle / OPEN_ANGLE);
       rig.current.rotation.set(
-        BASE_TILT + m.pitch + Math.sin(t * 0.7) * 0.025 * idle - openK * 0.12,
-        m.yaw + Math.sin(t * 0.45) * 0.07 * idle,
-        Math.sin(t * 0.6) * 0.015 * idle,
+        BASE_TILT + m.pitch + Math.sin(t * 0.7) * 0.025 * idle - openK * 0.12 + m.hy * 0.14 + m.bump,
+        m.yaw + Math.sin(t * 0.45) * 0.07 * idle + m.hx * 0.24 + introSpin + twirl,
+        Math.sin(t * 0.6) * 0.015 * idle - m.hx * 0.03,
       );
-      rig.current.position.y = Math.sin(t * 0.9) * 0.012 * idle - openK * 0.3;
+      rig.current.position.y = Math.sin(t * 0.9) * 0.012 * idle - openK * 0.3 + drop - m.bump * 0.25;
+      const squash = s.t < 1 ? 1 + Math.sin(Math.PI * s.t) * 0.035 : 1;
+      rig.current.scale.setScalar(squash);
+      rig.current.visible = st !== null;
     }
     state.invalidate();
   });
@@ -210,6 +277,8 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
   const blockMats = useMemo(() => [edgeMat, edgeMat, edgeMat, edgeMat, pageMat, edgeMat], [edgeMat, pageMat]);
 
   return (
+    <>
+    <pointLight ref={glint} intensity={0} distance={4} decay={1.4} color="#fff6e8" />
     <group ref={rig}>
       {/* back board */}
       <mesh position={[0, 0, Z.backCenter]} material={backBoard} castShadow receiveShadow>
@@ -241,5 +310,6 @@ export function Diary3D({ coverId, coverNonce, isOpen, page, drag, reducedMotion
         ))}
       </group>
     </group>
+    </>
   );
 }

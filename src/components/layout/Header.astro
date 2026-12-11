@@ -3,8 +3,9 @@ const links = [
   { href: '#covers', n: '01', label: 'Covers' },
   { href: '#dedication', n: '02', label: 'Dedication' },
   { href: '#stamps', n: '03', label: 'Stamps' },
-  { href: '#pocket', n: '04', label: 'Pocket test' },
-  { href: '#order', n: '05', label: 'Order' },
+  { href: '#doodle', n: '04', label: 'Doodle' },
+  { href: '#pocket', n: '05', label: 'Pocket test' },
+  { href: '#order', n: '06', label: 'Order' },
 ];
 ---
 
@@ -18,9 +19,9 @@ const links = [
       {
         links.map((l) => (
           <li>
-            <a href={l.href} class="group flex items-baseline gap-1.5 text-[13px] font-medium text-ink/75 hover:text-ink">
-              <span class="font-display text-[11px] text-ink/45 group-hover:text-ink">{l.n}</span>
-              <span class="underline decoration-transparent decoration-2 underline-offset-4 group-hover:decoration-ink/40">{l.label}</span>
+            <a href={l.href} data-spy={l.href.slice(1)} class="group flex items-baseline gap-1.5 text-[13px] font-medium text-ink/75 hover:text-ink aria-[current=true]:text-ink">
+              <span class="font-display text-[11px] text-ink/45 group-hover:text-ink group-aria-[current=true]:text-rubber">{l.n}</span>
+              <span class="underline decoration-transparent decoration-2 underline-offset-4 group-hover:decoration-ink/40 group-aria-[current=true]:decoration-ink">{l.label}</span>
             </a>
           </li>
         ))
@@ -33,3 +34,21 @@ const links = [
     >
   </nav>
 </header>
+
+<script>
+  // Highlights the header link for the section you're reading, so you always know where you are.
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-spy]')];
+  const seen = new Map<string, boolean>();
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+      const current = links.map((l) => l.dataset.spy!).find((id) => seen.get(id));
+      for (const l of links) l.setAttribute('aria-current', String(l.dataset.spy === current));
+    },
+    { rootMargin: '-45% 0px -50% 0px' },
+  );
+  for (const l of links) {
+    const el = document.getElementById(l.dataset.spy!);
+    if (el) io.observe(el);
+  }
+</script>

@@ -11,6 +11,8 @@ export interface OrderDetails {
   pinCode: string;
   dedicationName: string;
   stamp: StampImpression | null;
+  /** True when the visitor drew on the first page (they can attach the PNG) */
+  doodle?: boolean;
 }
 
 export const isValidPin = (pin: string) => /^[1-9][0-9]{5}$/.test(pin.trim());
@@ -35,10 +37,11 @@ export function buildOrderMessage(o: OrderDetails): string {
     `Delivery PIN code: ${o.pinCode.trim()}`,
   ];
   const ded = o.dedicationName.trim();
-  if (ded || o.stamp) {
+  if (ded || o.stamp || o.doodle) {
     lines.push('', 'From my Pocket Lab digital preview (reference only):');
     if (ded) lines.push(`• Belongs to: ${ded}`);
     if (o.stamp) lines.push(`• Stamp idea: ${getStamp(o.stamp.stampId).label} (${getInk(o.stamp.inkId).label})`);
+    if (o.doodle) lines.push(`• Doodle: yes, I'll attach my first-page image`);
   }
   lines.push('', 'Please confirm availability and payment details. Thanks!');
   return lines.join('\n');

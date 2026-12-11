@@ -26,7 +26,7 @@ export const PagePreview = forwardRef<HTMLCanvasElement, Props>(function PagePre
     return () => {
       alive = false;
     };
-  }, [page.dedicationName, page.handwriting, page.impression, page.placeholder, page.hideStamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page.dedicationName, page.handwriting, page.impression, page.placeholder, page.hideStamp, page.doodle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={canvas} width={PAGE_PX * 0.75} height={PAGE_PX * 0.75} role="img" aria-label={label} className={className} />;
 });

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { getCover } from '@/data/covers';
-import { useLab } from '@/store/useLab';
+import { usePageStrokes, useLab } from '@/store/useLab';
 import { PagePreview } from './PagePreview';
 
 /** Shown when WebGL is unavailable or the 3D scene crashes. Still fully usable. */
@@ -10,13 +10,14 @@ export function DiaryFallback({ reason }: { reason: string }) {
   const dedicationName = useLab((s) => s.dedicationName);
   const handwriting = useLab((s) => s.handwriting);
   const impression = useLab((s) => s.impression);
+  const doodle = usePageStrokes();
   const cover = getCover(coverId);
 
   return (
     <div className="absolute inset-0 grid place-items-center p-8">
       <div className="relative aspect-square w-[min(68%,420px)]" style={{ perspective: 1200 }}>
         <div className="absolute inset-0 rounded-[6px] bg-white shadow-[0_18px_40px_-18px_rgba(48,42,53,0.5)]">
-          <PagePreview dedicationName={dedicationName} handwriting={handwriting} impression={impression} className="h-full w-full rounded-[6px]" />
+          <PagePreview dedicationName={dedicationName} handwriting={handwriting} impression={impression} doodle={doodle} className="h-full w-full rounded-[6px]" />
         </div>
         <AnimatePresence initial={false}>
           <motion.img

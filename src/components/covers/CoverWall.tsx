@@ -4,6 +4,7 @@ import { COVERS } from '@/data/covers';
 import { useLab } from '@/store/useLab';
 import { ChapterMark, InkCircle, Note, Tape } from '@/components/ui/Paper';
 import { TactileButton } from '@/components/ui/Tactile';
+import { flyToDesk } from '@/lib/flyToDesk';
 
 /** Hand-tuned scatter so the wall reads like prints pinned up, not a product grid. */
 const LAYOUT: { rot: number; span?: 'big' | 'wide'; tape?: string; nudge?: number }[] = [
@@ -39,7 +40,7 @@ export function CoverWall() {
   };
 
   return (
-    <section id="covers" aria-labelledby="covers-title" className="relative scroll-mt-4 px-5 py-20 sm:px-10">
+    <section id="covers" aria-labelledby="covers-title" className="relative scroll-mt-[calc(46svh+1rem)] px-5 py-20 sm:px-10 lg:scroll-mt-4">
       <ChapterMark n="01" label="The cover wall" />
       <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
         <h2 id="covers-title" className="max-w-[14ch] text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[0.9] tracking-[-0.05em]">
@@ -50,7 +51,7 @@ export function CoverWall() {
         </TactileButton>
       </div>
       <p className="mt-4 max-w-md text-ink/70">
-        Every cover here is the real CUMID artwork. Tap one and the diary on the desk changes with it.
+        Every cover here is the real CUMID artwork. Tap one and watch it land on the diary.
       </p>
 
       <div
@@ -70,7 +71,10 @@ export function CoverWall() {
               aria-checked={selected}
               aria-label={`${c.name}, cover ${i + 1} of ${COVERS.length}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setCover(c.id)}
+              onClick={(e) => {
+                if (c.id !== coverId) flyToDesk(e.currentTarget.querySelector('img') ?? e.currentTarget, c.src);
+                setCover(c.id);
+              }}
               onKeyDown={(e) => onKey(e, i)}
               initial={{ opacity: 0, y: 24, rotate: l.rot }}
               whileInView={{ opacity: 1, y: 0, rotate: l.rot }}

@@ -1,6 +1,6 @@
 import { DIARY, HOLE_FROM_TOP, loopXs } from '@/lib/diaryDims';
-import { getHandwriting, getInk, getStamp, HANDWRITINGS } from '@/data/stamps';
-import type { HandwritingId, StampDesign, StampImpression } from '@/types';
+import { getHandwriting, getInk, getPenInk, getStamp, HANDWRITINGS } from '@/data/stamps';
+import type { DoodleStroke, HandwritingId, StampDesign, StampImpression } from '@/types';
 
 /**
  * Pure 2D canvas drawing for the diary's first page. Used by BOTH the 3D page
@@ -15,6 +15,8 @@ export interface PageState {
   placeholder?: boolean;
   /** Skip the stamp (used while the stamp press animation is still playing) */
   hideStamp?: boolean;
+  /** Freehand doodle strokes, drawn over the name and under the stamp */
+  doodle?: DoodleStroke[];
 }
 
 export const PAGE_PX = 1024;
@@ -22,6 +24,8 @@ export const PAGE_PX = 1024;
 /** Page layout, in PAGE_PX units */
 const LABEL_Y = 226;
 const DATE_Y = 470;
+const NAME_LEFT = 92;
+const LINE_Y = 392;
 const NAME_TILT = 0.035;
 /** Stamps never cover the header (label, name, date line) or leave the page */
 const STAMP_TOP = (DATE_Y + 18) / PAGE_PX;
@@ -79,6 +83,8 @@ function fitInk(
 }
 
 let fontsReady: Promise<void> | null = null;
+/** Flips to true once the canvas fonts are in, so cached layers get redrawn with them. */
+let fontsDone = false;
 /** Resolves once the canvas fonts are usable (handwriting + stamp face). */
 export function ensureCanvasFonts(): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return Promise.resolve();
@@ -89,19 +95,31 @@ export function ensureCanvasFonts(): Promise<void> {
       '800 48px "Bricolage Grotesque"',
       '500 48px "Instrument Sans"',
     ];
-    fontsReady = Promise.all(faces.map((f) => document.fonts.load(f).catch(() => []))).then(() => undefined);
+    fontsReady = Promise.all(faces.map((f) => document.fonts.load(f).catch(() => []))).then(() => {
+      fontsDone = true;
+    });
   }
   return fontsReady;
 }
 
 // ---------- page ----------
-export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_PX) {
+/**
+ * The printed part of the page (paper, grain, dots, holes, "belongs to" plate)
+ * never changes, so it is drawn once per size and reused. Live doodling redraws
+ * the page every frame, and this keeps each redraw to a few drawImage calls.
+ */
+const backgrounds = new Map<string, HTMLCanvasElement>();
+function pageBackground(px: number): HTMLCanvasElement {
+  const key = `${px}:${fontsDone ? 1 : 0}`;
+  const hit = backgrounds.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const ctx = c.getContext('2d')!;
   const k = px / PAGE_PX;
-  ctx.save();
   ctx.setTransform(k, 0, 0, k, 0, 0);
   const W = PAGE_PX;
 
-  // paper
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, W, W);
 
@@ -139,13 +157,11 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   }
 
   // "belongs to" plate
-  const left = 92;
-  const lineY = 392;
   ctx.fillStyle = INK;
   ctx.globalAlpha = 0.85;
   ctx.font = '600 34px "Instrument Sans", system-ui, sans-serif';
   ctx.letterSpacing = '6px';
-  ctx.fillText('THIS DIARY BELONGS TO', left, LABEL_Y);
+  ctx.fillText('THIS DIARY BELONGS TO', NAME_LEFT, LABEL_Y);
   ctx.letterSpacing = '0px';
   ctx.globalAlpha = 1;
 
@@ -153,45 +169,119 @@ export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_
   ctx.strokeStyle = 'rgba(48,42,53,0.55)';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.moveTo(left, lineY);
-  ctx.bezierCurveTo(W * 0.4, lineY + 2, W * 0.66, lineY - 2, W - left, lineY + 1);
+  ctx.moveTo(NAME_LEFT, LINE_Y);
+  ctx.bezierCurveTo(W * 0.4, LINE_Y + 2, W * 0.66, LINE_Y - 2, W - NAME_LEFT, LINE_Y + 1);
   ctx.stroke();
+
+  // tiny date line
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = INK;
+  ctx.font = '500 24px "Instrument Sans", system-ui, sans-serif';
+  ctx.fillText('started on  ____ / ____ / ________', NAME_LEFT, DATE_Y);
+  ctx.globalAlpha = 1;
+
+  if (backgrounds.size > 6) backgrounds.clear();
+  backgrounds.set(key, c);
+  return c;
+}
+
+export function drawPage(ctx: CanvasRenderingContext2D, s: PageState, px = PAGE_PX) {
+  const k = px / PAGE_PX;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(pageBackground(px), 0, 0);
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  const W = PAGE_PX;
 
   const hw = getHandwriting(s.handwriting);
   const name = s.dedicationName.trim();
   if (name || s.placeholder) {
     const text = name || 'your name';
     const family = `"${hw.family}", cursive`;
-    const baseline = lineY - 18;
+    const baseline = LINE_Y - 18;
     // The name must stay between the label above and the date line below, and
     // inside the side margins. Script faces have loops and swashes that reach
     // well past their advance width, so fit against the real ink bounds.
     const box = {
-      maxW: W - left * 2 - 20,
+      maxW: W - NAME_LEFT * 2 - 20,
       maxAscent: baseline - (LABEL_Y + 22),
       maxDescent: DATE_Y - 30 - baseline,
     };
     const fit = fitInk(ctx, text, (p) => `${p}px ${family}`, Math.round(185 * hw.scale), box, NAME_TILT);
     ctx.fillStyle = name ? '#2B2A5E' : 'rgba(48,42,53,0.2)';
     ctx.save();
-    ctx.translate(left + 10 + fit.left, baseline);
+    ctx.translate(NAME_LEFT + 10 + fit.left, baseline);
     ctx.rotate(-NAME_TILT);
     ctx.font = `${fit.px}px ${family}`;
     ctx.fillText(text, 0, 0);
     ctx.restore();
   }
 
-  // tiny date line
-  ctx.globalAlpha = 0.5;
-  ctx.fillStyle = INK;
-  ctx.font = '500 24px "Instrument Sans", system-ui, sans-serif';
-  ctx.fillText('started on  ____ / ____ / ________', left, DATE_Y);
-  ctx.globalAlpha = 1;
+  if (s.doodle?.length) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(doodleLayer(s.doodle, px), 0, 0);
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+  }
 
   if (s.impression && !s.hideStamp) {
     drawImpression(ctx, s.impression, W);
   }
   ctx.restore();
+}
+
+// ---------- doodle ----------
+/**
+ * Strokes are painted on their own transparent layer, so the eraser
+ * (destination-out) removes doodle ink without punching through the paper.
+ */
+const layers = new Map<number, HTMLCanvasElement>();
+function doodleLayer(strokes: DoodleStroke[], px: number): HTMLCanvasElement {
+  let c = layers.get(px);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = px;
+    layers.set(px, c);
+  }
+  const ctx = c.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, px, px);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const st of strokes) {
+    ctx.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
+    const colour = st.erase ? '#000' : getPenInk(st.inkId).hex;
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.globalAlpha = st.erase ? 1 : 0.94;
+    traceStroke(ctx, st.pts, st.size * px, px);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  return c;
+}
+
+/** Smooth freehand line: quadratic curves through the midpoints of the samples. */
+function traceStroke(ctx: CanvasRenderingContext2D, pts: number[], width: number, px: number) {
+  const n = pts.length / 2;
+  if (n === 0) return;
+  const X = (i: number) => pts[i * 2]! * px;
+  const Y = (i: number) => pts[i * 2 + 1]! * px;
+  if (n === 1) {
+    ctx.beginPath();
+    ctx.arc(X(0), Y(0), width / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(X(0), Y(0));
+  for (let i = 1; i < n - 1; i++) {
+    ctx.quadraticCurveTo(X(i), Y(i), (X(i) + X(i + 1)) / 2, (Y(i) + Y(i + 1)) / 2);
+  }
+  ctx.lineTo(X(n - 1), Y(n - 1));
+  ctx.stroke();
 }
 
 const STAMP_SIZE = 0.4;
@@ -216,11 +306,16 @@ export function clampStamp(stampId: string, x: number, y: number, rot: number) {
   return { x: clampTo(x, ex, 1 - ex), y: clampTo(y, STAMP_TOP + ey - STAMP_MARGIN, 1 - ey) };
 }
 
+/** The inked stamp face is expensive (grain), so the last one is reused while only the page changes. */
+let stampCache: { key: string; canvas: HTMLCanvasElement } | null = null;
+
 export function drawImpression(ctx: CanvasRenderingContext2D, imp: StampImpression, W = PAGE_PX) {
   const design = getStamp(imp.stampId);
   const ink = getInk(imp.inkId).hex;
   const size = W * STAMP_SIZE;
-  const stampCanvas = renderStamp(design, ink, size, imp.seed);
+  const key = `${imp.stampId}|${ink}|${size}|${imp.seed}|${fontsDone ? 1 : 0}`;
+  if (stampCache?.key !== key) stampCache = { key, canvas: renderStamp(design, ink, size, imp.seed) };
+  const stampCanvas = stampCache.canvas;
   const at = clampStamp(imp.stampId, imp.x, imp.y, imp.rot);
   ctx.save();
   ctx.translate(at.x * W, at.y * W);

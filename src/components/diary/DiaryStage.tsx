@@ -1,12 +1,16 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { COVERS, coverIndex, getCover } from '@/data/covers';
 import { useLab } from '@/store/useLab';
 import { hasWebGL } from '@/lib/env';
 import { useTypedWord } from '@/hooks/useEasterEgg';
 import { Magnetic, TactileButton } from '@/components/ui/Tactile';
-import { Note, Tape } from '@/components/ui/Paper';
+import { Tape } from '@/components/ui/Paper';
+import { useFinePointer } from '@/hooks/useMedia';
 import { DiaryFallback } from './DiaryFallback';
+import { JourneyBar } from './JourneyBar';
+
+const HINT_KEY = 'pocketlab:hint-seen';
 
 const DiaryScene = lazy(() => import('./DiaryScene'));
 
@@ -36,10 +40,37 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
   const cover = getCover(coverId);
   const n = coverIndex(coverId) + 1;
 
+  const coverNonce = useLab((s) => s.coverNonce);
+  const fine = useFinePointer();
+  const reduce = useReducedMotion();
+
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [ready, setReady] = useState(false);
   const [egg, setEgg] = useState(false);
+  const [hint, setHint] = useState(false);
   useEffect(() => setWebgl(hasWebGL()), []);
+
+  // first-visit hint: how to handle the diary. Gone after the first drag, tap or key press.
+  useEffect(() => {
+    if (!ready) return;
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(HINT_KEY) === '1';
+    } catch {
+      /* storage blocked: just show the hint */
+    }
+    if (seen) return;
+    const t = window.setTimeout(() => setHint(true), 900);
+    return () => window.clearTimeout(t);
+  }, [ready]);
+  const dismissHint = useCallback(() => {
+    setHint(false);
+    try {
+      sessionStorage.setItem(HINT_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   // easter egg — type "pakka" anywhere
   const onEgg = useCallback(() => {
@@ -50,10 +81,11 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
   useTypedWord('pakka', onEgg);
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      {/* backdrop card takes the tone of the selected cover */}
+    <div className="relative h-full w-full overflow-hidden" data-diary-stage>
+      {/* backdrop card takes the tone of the selected cover; also the landing spot for covers flown in from the wall */}
       <motion.div
         aria-hidden="true"
+        data-diary-target
         className="absolute left-1/2 top-[50%] aspect-square w-[min(74%,560px)] -translate-x-1/2 -translate-y-1/2 rounded-[3px]"
         animate={{ backgroundColor: cover.tone, rotate: isOpen ? -2 : -5 }}
         transition={{ duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}
@@ -69,16 +101,21 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
         ) : webgl ? (
           <SceneBoundary fallback={<DiaryFallback reason="3D hiccup — here’s the flat version." />}>
             <Suspense fallback={null}>
-              <DiaryScene hideStamp={hideStamp} onReady={() => setReady(true)} />
+              <DiaryScene hideStamp={hideStamp} onReady={() => setReady(true)} onInteract={dismissHint} />
             </Suspense>
           </SceneBoundary>
         ) : null}
-        {webgl && !ready && (
-          <div className="absolute inset-0 grid place-items-center">
-            <img src={cover.src} alt="" className="w-[42%] max-w-[300px] animate-pulse rounded-[4px] opacity-70 shadow-lg" />
-          </div>
-        )}
+        <AnimatePresence>
+          {webgl && !ready && (
+            <motion.div key="placeholder" exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.35 }} className="pointer-events-none absolute inset-0 grid place-items-center">
+              <img src={cover.src} alt="" className="w-[42%] max-w-[300px] animate-pulse rounded-[4px] opacity-70 shadow-lg" />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
+
+      {/* confetti of cover colours on every cover swap */}
+      {!reduce && coverNonce > 0 && <SwapBurst key={coverNonce} colors={[cover.tone, cover.ink, '#F6E6A9', '#F5C8D8']} />}
 
       {/* specimen label */}
       <div className="pointer-events-none absolute left-4 top-4 sm:left-8 sm:top-7">
@@ -100,9 +137,33 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
         </AnimatePresence>
       </div>
 
-      <Note className="pointer-events-none absolute right-5 top-6 hidden rotate-[6deg] sm:block">
-        drag to turn it ↻
-      </Note>
+      {/* progress + jump links, under the cover name */}
+      <div className="absolute left-4 top-[4.6rem] sm:left-8 sm:top-[6.2rem]">
+        <JourneyBar />
+      </div>
+
+      <AnimatePresence>
+        {hint && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 24 }}
+            className="absolute inset-x-0 bottom-[4.6rem] flex justify-center sm:bottom-[6rem]"
+          >
+            <p role="status" className="pointer-events-none flex items-center gap-2 rounded-full bg-ink/90 px-3.5 py-1.5 text-[12.5px] font-medium text-paper shadow-lg">
+              <motion.span
+                aria-hidden="true"
+                animate={{ x: [0, 9, -9, 0], rotate: [0, 12, -12, 0] }}
+                transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+              >
+                👆
+              </motion.span>
+              {fine ? 'Drag to spin · double-click to open · arrow keys work too' : 'Swipe to spin · double-tap to open'}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {egg && (
@@ -121,7 +182,14 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
       {/* controls */}
       <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 px-3 sm:bottom-6 sm:gap-3">
         <Magnetic>
-          <TactileButton onClick={toggleOpen} aria-pressed={isOpen} className="min-w-[9.5rem]">
+          <TactileButton
+            onClick={() => {
+              toggleOpen();
+              dismissHint();
+            }}
+            aria-pressed={isOpen}
+            className="min-w-[9.5rem]"
+          >
             <BookIcon open={isOpen} />
             {isOpen ? 'Close diary' : 'Open diary'}
           </TactileButton>
@@ -132,6 +200,37 @@ export function DiaryStage({ hideStamp = false }: { hideStamp?: boolean }) {
           </TactileButton>
         </Magnetic>
       </div>
+    </div>
+  );
+}
+
+/** Little burst of paper confetti from the middle of the desk. */
+function SwapBurst({ colors }: { colors: string[] }) {
+  const pieces = Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+    const r = 120 + Math.random() * 110;
+    return { a, r, c: colors[i % colors.length]!, star: i % 3 === 0, rot: (Math.random() - 0.5) * 540, d: Math.random() * 0.08 };
+  });
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2">
+      {pieces.map((p, i) => (
+        <motion.span
+          key={i}
+          className="absolute block"
+          style={{ width: p.star ? 14 : 9, height: p.star ? 14 : 14, marginLeft: -6, marginTop: -6 }}
+          initial={{ x: 0, y: 0, opacity: 0, scale: 0.4, rotate: 0 }}
+          animate={{ x: Math.cos(p.a) * p.r, y: Math.sin(p.a) * p.r * 0.8 + 40, opacity: [0, 1, 1, 0], scale: 1, rotate: p.rot }}
+          transition={{ duration: 0.95, delay: 0.18 + p.d, ease: [0.15, 0.7, 0.3, 1] }}
+        >
+          {p.star ? (
+            <svg viewBox="0 0 20 20" className="h-full w-full" fill={p.c}>
+              <path d="M10 0l2.6 7.4L20 10l-7.4 2.6L10 20l-2.6-7.4L0 10l7.4-2.6z" stroke="rgba(48,42,53,0.35)" strokeWidth="0.8" />
+            </svg>
+          ) : (
+            <span className="block h-full w-full rounded-[2px] ring-1 ring-ink/20" style={{ background: p.c }} />
+          )}
+        </motion.span>
+      ))}
     </div>
   );
 }

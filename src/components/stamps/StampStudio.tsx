@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { motion, useAnimate, useReducedMotion } from 'framer-motion';
 import { INKS, STAMPS, getInk, getStamp } from '@/data/stamps';
-import { useLab } from '@/store/useLab';
+import { usePageStrokes, useLab } from '@/store/useLab';
 import { clampStamp, ensureCanvasFonts, renderStamp } from '@/lib/pageArt';
 import { PagePreview } from '@/components/diary/PagePreview';
 import { ChapterMark, Note } from '@/components/ui/Paper';
@@ -32,12 +32,14 @@ export function StampStudio() {
   const impression = useLab((s) => s.impression);
   const dedicationName = useLab((s) => s.dedicationName);
   const handwriting = useLab((s) => s.handwriting);
+  const doodle = usePageStrokes();
 
   const ink = getInk(activeInkId);
   const faces = useStampFaces(ink.hex);
   const reduce = useReducedMotion();
   const [scope, animate] = useAnimate();
   const [tool, setTool] = useState<{ x: number; y: number } | null>(null);
+  const [ripple, setRipple] = useState<{ x: number; y: number; k: number } | null>(null);
   const busy = useRef(false);
 
   async function stampAt(x: number, y: number) {
@@ -58,8 +60,10 @@ export function StampStudio() {
     await animate(el, { opacity: [0, 1], y: [-40, -70], scaleY: 1, scaleX: 1 }, { duration: 0.22, ease: 'easeOut' });
     // 2. move down
     await animate(el, { y: 0 }, { duration: 0.2, ease: [0.6, 0, 0.9, 0.5] });
-    // 3. compress + ink transfers
+    // 3. compress + ink transfers: the page takes the hit and ink spreads out
     pressStamp(px, py, rot);
+    setRipple({ x: px, y: py, k: Date.now() });
+    animate('[data-page]', { x: [0, -4, 3, -1, 0], y: [0, 3, -1, 0], scale: [1, 0.982, 1] }, { duration: 0.32, ease: 'easeOut' });
     await animate(el, { scaleY: 0.86, scaleX: 1.03 }, { duration: 0.08, ease: 'easeOut' });
     await animate(el, { scaleY: 1, scaleX: 1 }, { duration: 0.12 });
     // 4. lift away
@@ -76,13 +80,14 @@ export function StampStudio() {
   const active = getStamp(activeStampId);
 
   return (
-    <section id="stamps" aria-labelledby="stamps-title" className="relative scroll-mt-4 px-5 py-20 sm:px-10">
+    <section id="stamps" aria-labelledby="stamps-title" className="relative scroll-mt-[calc(46svh+1rem)] lg:scroll-mt-4 px-5 py-20 sm:px-10">
       <ChapterMark n="03" label="Rubber stamp studio" />
       <h2 id="stamps-title" className="mt-5 max-w-[12ch] text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[0.9] tracking-[-0.05em]">
         Stamp it. Make it official.
       </h2>
       <p className="mt-4 max-w-md text-ink/75">
-        Pick a stamp, ink it, then tap anywhere on the page. A digital concept — just for the preview, and for fun.
+        Pick a stamp, choose an ink, then tap the page where you want it. It lands on the 3D diary too. A digital
+        concept, just for the preview and for fun.
       </p>
 
       {/* stamp rack */}
@@ -126,18 +131,32 @@ export function StampStudio() {
                 stampAt(0.5 + (Math.random() - 0.5) * 0.3, 0.66 + (Math.random() - 0.5) * 0.2);
               }
             }}
+            data-page
             className="relative aspect-square w-full cursor-crosshair rotate-[0.8deg] bg-white shadow-[0_22px_40px_-24px_rgba(48,42,53,0.75)] outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-4"
           >
             <PagePreview
               dedicationName={dedicationName}
               handwriting={handwriting}
               impression={impression}
+              doodle={doodle}
               placeholder
               className="h-full w-full"
               label="First page preview with your stamp"
             />
           </div>
 
+          {ripple && (
+            <motion.span
+              key={ripple.k}
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[5] aspect-square w-[46%] rounded-full border-[3px]"
+              style={{ left: `${ripple.x * 100}%`, top: `${ripple.y * 100}%`, translate: '-50% -50%', borderColor: ink.hex }}
+              initial={{ scale: 0.5, opacity: 0.55 }}
+              animate={{ scale: 1.25, opacity: 0 }}
+              transition={{ duration: 0.55, ease: 'easeOut' }}
+              onAnimationComplete={() => setRipple(null)}
+            />
+          )}
           {tool && (
             <div
               data-stamp-tool
@@ -148,7 +167,7 @@ export function StampStudio() {
               <StampTool label={active.label} inkHex={ink.hex} />
             </div>
           )}
-          {!impression && <Note className="pointer-events-none absolute -bottom-9 right-2 rotate-[-3deg] text-ink/60">tap the page ↑</Note>}
+          {!impression && <Note className="pointer-events-none absolute -bottom-9 right-2 rotate-[-3deg] text-ink/60">tap the page to stamp ↑</Note>}
         </div>
 
         {/* ink pads */}
@@ -176,7 +195,7 @@ export function StampStudio() {
           <div className="mt-8 flex flex-wrap gap-2">
             <TactileButton onClick={() => stampAt(0.5 + (Math.random() - 0.5) * 0.3, 0.68)}>Stamp it</TactileButton>
             <TactileButton variant="ghost" onClick={clearStamp} disabled={!impression}>
-              Wipe page
+              Remove stamp
             </TactileButton>
           </div>
         </div>

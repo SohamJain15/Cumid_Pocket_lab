@@ -70,7 +70,7 @@ export default function PocketTest() {
         <div className="mx-auto grid max-w-[1600px] gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
           <div className="lg:pt-6">
             <div className="[&_*]:!text-paper/70">
-              <ChapterMark n="04" label="Pocket test" />
+              <ChapterMark n="05" label="Pocket test" />
             </div>
             <h2 id="pocket-title" className="mt-5 max-w-[11ch] text-[clamp(2.6rem,5.4vw,4.8rem)] font-extrabold leading-[0.88] tracking-[-0.05em]">
               Lives where your phone lives.

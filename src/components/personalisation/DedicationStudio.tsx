@@ -32,13 +32,13 @@ export function DedicationStudio() {
   const hw = HANDWRITINGS.find((h) => h.id === handwriting) ?? HANDWRITINGS[0]!;
 
   return (
-    <section ref={ref} id="dedication" aria-labelledby="dedication-title" className="relative scroll-mt-4 bg-lavender/45 px-5 py-20 sm:px-10">
+    <section ref={ref} id="dedication" aria-labelledby="dedication-title" className="relative scroll-mt-[calc(46svh+1rem)] lg:scroll-mt-4 bg-lavender/45 px-5 py-20 sm:px-10">
       <ChapterMark n="02" label="Dedication page" />
       <h2 id="dedication-title" className="mt-5 max-w-[13ch] text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[0.9] tracking-[-0.05em]">
         Put your name on page one.
       </h2>
       <p className="mt-4 max-w-md text-ink/75">
-        Type it and watch the first page of the diary fill in. Pick a hand that feels like yours.
+        Type it and watch the first page of the 3D diary fill in. Pick a hand that feels like yours.
       </p>
 
       <div className="relative mt-10 max-w-xl -rotate-[0.6deg] bg-paper p-6 shadow-[0_18px_40px_-26px_rgba(48,42,53,0.7)] sm:p-8">
@@ -50,6 +50,7 @@ export function DedicationStudio() {
           id={inputId}
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onFocus={() => setOpen(true)}
           maxLength={MAX_NAME}
           autoComplete="given-name"
           placeholder="your name"
@@ -85,7 +86,17 @@ export function DedicationStudio() {
                 }`}
                 style={{ rotate: `${[-1.2, 0.8, -0.5, 1.1][i]}deg` }}
               >
-                <input type="radio" name="handwriting" value={h.id} checked={active} onChange={() => setHandwriting(h.id)} className="sr-only" />
+                <input
+                  type="radio"
+                  name="handwriting"
+                  value={h.id}
+                  checked={active}
+                  onChange={() => {
+                    setHandwriting(h.id);
+                    setOpen(true);
+                  }}
+                  className="sr-only"
+                />
                 <span className="block truncate pb-0.5 leading-[1.6]" style={{ fontFamily: `"${h.family}", cursive`, fontSize: `${1.7 * h.scale + 0.25}rem` }}>
                   {preview}
                 </span>

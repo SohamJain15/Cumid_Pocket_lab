@@ -50,3 +50,15 @@ export interface StampImpression {
   /** Seed for the ink grain so the impression is stable across redraws */
   seed: number;
 }
+
+/** One freehand stroke on the first page. Points are page units (0..1), stored as flat x,y pairs. */
+export interface DoodleStroke {
+  inkId: string;
+  /** Line width as a fraction of the page width */
+  size: number;
+  /** Eraser strokes remove doodle ink only, never the printed page */
+  erase: boolean;
+  pts: number[];
+}
+
+export type DoodleTool = 'pen' | 'eraser';

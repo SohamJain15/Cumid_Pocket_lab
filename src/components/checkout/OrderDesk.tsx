@@ -8,6 +8,9 @@ import { buildOrderMessage, isValidName, isValidPin, whatsappUrl } from '@/lib/w
 import { useLab } from '@/store/useLab';
 import { ChapterMark, Note, Tape } from '@/components/ui/Paper';
 import { Magnetic, TactileButton } from '@/components/ui/Tactile';
+import { toast } from '@/components/ui/Toast';
+import { DownloadIcon } from '@/components/ui/Icons';
+import { downloadPage } from '@/lib/download';
 
 type Step = 'details' | 'review' | 'sent';
 
@@ -34,9 +37,19 @@ export default function OrderDesk() {
         pinCode: s.pinCode,
         dedicationName: s.dedicationName,
         stamp: s.impression,
+        doodle: s.doodle.length > 0,
       }),
-    [s.coverId, s.qty, s.customerName, s.pinCode, s.dedicationName, s.impression],
+    [s.coverId, s.qty, s.customerName, s.pinCode, s.dedicationName, s.impression, s.doodle.length],
   );
+
+  const savePage = async () => {
+    try {
+      await downloadPage({ dedicationName: s.dedicationName, handwriting: s.handwriting, impression: s.impression, doodle: s.doodle });
+      toast('Your page is saved as a PNG');
+    } catch {
+      toast('Couldn’t save the image — try again');
+    }
+  };
 
   const onReview = (e: { preventDefault: () => void }) => {
     e.preventDefault();
@@ -54,7 +67,7 @@ export default function OrderDesk() {
     <MotionConfig reducedMotion="user">
       <section id="order" aria-labelledby="order-title" className="relative scroll-mt-4 bg-butter/40 px-5 py-20 sm:px-10 lg:py-28">
         <div className="mx-auto max-w-[1600px]">
-          <ChapterMark n="05" label="Order slip" />
+          <ChapterMark n="06" label="Order slip" />
           <h2 id="order-title" className="mt-5 max-w-[14ch] text-[clamp(2.6rem,5.4vw,4.8rem)] font-extrabold leading-[0.88] tracking-[-0.05em]">
             Happy with it? Send it over.
           </h2>
@@ -179,6 +192,24 @@ export default function OrderDesk() {
             {/* ---- receipt ---- */}
             <div className="relative mx-auto w-full max-w-md lg:mx-0">
               <Tape className="-top-3 left-1/2 z-10 -translate-x-1/2 -rotate-2" />
+                {/* a paper plane takes off from the slip when the order goes to WhatsApp */}
+                <AnimatePresence>
+                  {step === 'sent' && (
+                    <motion.svg
+                      key="plane"
+                      viewBox="0 0 48 48"
+                      className="pointer-events-none absolute left-1/2 top-1/2 z-20 h-14 w-14 text-ink"
+                      initial={{ x: -20, y: 0, rotate: -10, opacity: 0, scale: 0.6 }}
+                      animate={{ x: [-20, 60, 240, 520], y: [0, -40, -160, -420], rotate: [-10, -20, -28, -34], opacity: [0, 1, 1, 0], scale: [0.6, 1, 1, 0.8] }}
+                      transition={{ duration: 1.6, ease: 'easeIn' }}
+                      aria-hidden="true"
+                    >
+                      <path d="M4 24L44 6 32 42 22 28 4 24z" fill="#FAF6F1" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                      <path d="M22 28L44 6M22 28l-2 12 6-8" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" fill="none" />
+                    </motion.svg>
+                  )}
+                </AnimatePresence>
+
               <motion.div layout className="perforated relative rotate-[1.2deg] bg-paper px-6 pb-8 pt-9 shadow-[0_26px_40px_-28px_rgba(48,42,53,0.8)] sm:px-8">
                 <p className="text-center font-display text-sm font-bold uppercase tracking-[0.3em]">CUMID · Order slip</p>
                 <p className="mt-1 text-center text-[11px] text-ink/55">Pocket Lab preview · not an invoice</p>
@@ -204,6 +235,13 @@ export default function OrderDesk() {
                       </span>
                     ) : (
                       <a href="#stamps" className="text-ink/50 underline decoration-ink/25 underline-offset-2">none yet</a>
+                    )}
+                  </Row>
+                  <Row k="Doodle">
+                    {s.doodle.length ? (
+                      <span>added ✓</span>
+                    ) : (
+                      <a href="#doodle" className="text-ink/50 underline decoration-ink/25 underline-offset-2">add one</a>
                     )}
                   </Row>
                   <Row k="Quantity">{price.qty}</Row>
@@ -237,6 +275,14 @@ export default function OrderDesk() {
                   )}
                 </AnimatePresence>
               </motion.div>
+              {(s.dedicationName.trim() || s.impression || s.doodle.length > 0) && (
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center">
+                  <TactileButton variant="paper" onClick={savePage}>
+                    <DownloadIcon /> Download my page
+                  </TactileButton>
+                  <span className="text-xs text-ink/60">attach it in WhatsApp so CUMID sees your idea</span>
+                </div>
+              )}
               <Note className="mt-6 block rotate-[-1.5deg] text-center text-ink/60">prices from cumid.store · rechecked before launch</Note>
             </div>
           </div>
