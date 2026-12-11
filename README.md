@@ -12,7 +12,7 @@ An interactive, mobile-friendly "diary studio" for [cumid.store](https://cumid.s
 
 The brief offered four ideas. I built **#1, the Interactive 3D Diary Cover Previewer**, as the core and connected everything else to it, including **#3, the doodle canvas**. Picking a cover, typing a name, pressing a stamp or drawing a line all update the same 3D diary straight away, so the diary stays the centre of the page instead of becoming one widget among many.
 
-![Doodling on the first page: the name, stamp and doodle show up on the 3D page as you draw](docs/personalise.jpg)
+![Doodling on the first page: the name, stamp and doodle show up on the 3D page as you draw](docs/personalise (2).jpg)
 
 ## Features
 
